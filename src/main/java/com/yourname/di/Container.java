@@ -3,6 +3,7 @@ package com.yourname.di;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -11,15 +12,9 @@ public class Container {
     private final Map<Class<?>, Constructor<?>> registrations;
     private final Map<Class<?>, Object> singletons;
 
-    public Container(Map<Class<?>, Constructor<?>> registrations,
-                     Map<Class<?>, Object> singletons) {
-        this.registrations = registrations;
-        this.singletons = singletons;
-    }
-
     public Container() {
         registrations = new HashMap<>();
-        singletons = new HashMap<>();
+        singletons = new ConcurrentHashMap<>();
     }
 
     public void register(Class<?> clazz) {
@@ -58,42 +53,36 @@ public class Container {
     private Object resolveInt(Class<?> clazz, Set<Class<?>> backtrack) {
         Objects.requireNonNull(clazz);
 
-        Object instance = singletons.get(clazz);
-        if (instance != null) {
-            return instance;
-        }
+        return singletons.computeIfAbsent(clazz, key -> {
+            Constructor<?> constructor = registrations.get(clazz);
 
-        Constructor<?> constructor = registrations.get(clazz);
-
-        if (constructor == null) {
-            throw new IllegalStateException("Class: " + clazz + " was not registered");
-        }
-
-        try {
-            Class<?>[] parameterTypes = constructor.getParameterTypes();
-            Object[] constructorArgs = new Object[parameterTypes.length];
-
-            for (int i = 0; i < parameterTypes.length; i++) {
-                Class<?> typeToResolve = parameterTypes[i];
-
-                boolean added = backtrack.add(typeToResolve);
-                if (!added) {
-                    throwBacktrackException(clazz, typeToResolve, backtrack);
-                }
-
-                Object resolved = resolveInt(typeToResolve, backtrack);
-
-                backtrack.remove(typeToResolve);
-                constructorArgs[i] = resolved;
+            if (constructor == null) {
+                throw new IllegalStateException("Class: " + clazz + " was not registered");
             }
 
-            Object newInstance = constructor.newInstance(constructorArgs);
-            singletons.put(clazz, newInstance);
+            try {
+                Class<?>[] parameterTypes = constructor.getParameterTypes();
+                Object[] constructorArgs = new Object[parameterTypes.length];
 
-            return newInstance;
-        } catch (InstantiationException | IllegalAccessException | InvocationTargetException e) {
-            throw new RuntimeException(e);
-        }
+                for (int i = 0; i < parameterTypes.length; i++) {
+                    Class<?> typeToResolve = parameterTypes[i];
+
+                    boolean added = backtrack.add(typeToResolve);
+                    if (!added) {
+                        throwBacktrackException(clazz, typeToResolve, backtrack);
+                    }
+
+                    Object resolved = resolveInt(typeToResolve, backtrack);
+
+                    backtrack.remove(typeToResolve);
+                    constructorArgs[i] = resolved;
+                }
+
+                return constructor.newInstance(constructorArgs);
+            } catch (InstantiationException | IllegalAccessException | InvocationTargetException e) {
+                throw new RuntimeException(e);
+            }
+        });
     }
 
     private static void throwBacktrackException(Class<?> clazz, Class<?> toResolve, Set<Class<?>> backtrack) {
