@@ -11,6 +11,12 @@ public class Container {
     private final Map<Class<?>, Constructor<?>> registrations;
     private final Map<Class<?>, Object> singletons;
 
+    public Container(Map<Class<?>, Constructor<?>> registrations,
+                     Map<Class<?>, Object> singletons) {
+        this.registrations = registrations;
+        this.singletons = singletons;
+    }
+
     public Container() {
         registrations = new HashMap<>();
         singletons = new HashMap<>();
